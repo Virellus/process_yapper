@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Process Yapper</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+</head>
+<body>
+
+<!-- Topbar -->
+<div id="topbar">
+  <div class="logo">PROCESS <span>YAPPER</span></div>
+  <div id="search-wrap">
+    <input id="search" type="text" placeholder="Search PID, name, user, exe, flag...">
+  </div>
+  <div id="stats">
+    <span>Procs: <span class="val" id="stat-total">—</span></span>
+    <span>Flagged: <span class="val" id="stat-flagged">—</span></span>
+    <span>Critical: <span class="val" id="stat-critical">—</span></span>
+  </div>
+  <div id="ws-status" class="disconnected">● DISCONNECTED</div>
+  <a href="/log" class="btn">📋 Audit Log</a>
+  <a href="/settings" class="btn">⚙ Settings</a>
+  <form method="POST" action="/auth/logout" style="margin:0">
+    <button type="submit" class="btn">Logout</button>
+  </form>
+</div>
+
+<!-- Body -->
+<div id="main">
+
+  <!-- Filter Sidebar -->
+  <div id="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-title">FILTER BY USER</div>
+      <div id="user-filter-list"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-title">FILTER BY FLAG</div>
+      <div id="flag-filter-list"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-title">PROCESS STATE</div>
+      <div id="state-filter-list">
+        <div class="filter-chip active" data-state="all" onclick="filterState(this)">All</div>
+        <div class="filter-chip" data-state="R" onclick="filterState(this)">Running</div>
+        <div class="filter-chip" data-state="S" onclick="filterState(this)">Sleeping</div>
+        <div class="filter-chip" data-state="Z" onclick="filterState(this)">Zombie</div>
+        <div class="filter-chip" data-state="T" onclick="filterState(this)">Stopped</div>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-title">SORT NODES BY</div>
+      <select id="sort-select" onchange="applySort(this.value)">
+        <option value="none">Default</option>
+        <option value="score">Suspicion Score ↓</option>
+        <option value="cpu">CPU Usage ↓</option>
+        <option value="mem">Memory ↓</option>
+        <option value="pid">PID ↑</option>
+      </select>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-title">LEGEND</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#3fb950;box-shadow:0 0 6px #3fb950"></div>Clean</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#d29922;box-shadow:0 0 6px #d29922"></div>Suspicious</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f0883e;box-shadow:0 0 6px #f0883e"></div>High risk</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f85149;box-shadow:0 0 6px #f85149"></div>Critical</div>
+      <div style="margin-top:10px;font-size:10px;color:var(--muted);line-height:1.6">
+        Scroll — zoom<br>Drag — pan<br>Click node — inspect<br>Drag node — reposition
+      </div>
+    </div>
+  </div>
+
+  <!-- Graph -->
+  <div id="graph-wrap">
+    <svg id="graph"></svg>
+  </div>
+
+  <!-- Inspector -->
+  <div id="inspector">
+    <div id="inspector-header">
+      <div>
+        <div class="proc-name" id="insp-name">—</div>
+        <div class="proc-pid" id="insp-pid">PID —</div>
+      </div>
+      <button id="btn-close-inspector">✕</button>
+    </div>
+    <div id="ancestry-bar"></div>
+    <div id="inspector-body"></div>
+    <div id="inspector-footer">
+      <button id="btn-kill">⚡ KILL PROCESS</button>
+    </div>
+  </div>
+</div>
+
+<!-- Kill Modal -->
+<div id="modal-overlay">
+  <div id="kill-modal">
+    <h2>⚡ Kill Process</h2>
+    <div class="modal-sub" id="modal-sub">Select scope and signal</div>
+    <div class="kill-options">
+      <div class="kill-option selected" data-scope="target" onclick="selectScope(this)">
+        <div class="opt-title">Target Only</div>
+        <div class="opt-desc">Kill just this process. Children become orphans.</div>
+      </div>
+      <div class="kill-option" data-scope="subtree" onclick="selectScope(this)">
+        <div class="opt-title">Kill Subtree</div>
+        <div class="opt-desc">Kill this process and all of its descendants recursively.</div>
+      </div>
+      <div class="kill-option" data-scope="chain" onclick="selectScope(this)">
+        <div class="opt-title">Kill Full Chain</div>
+        <div class="opt-desc">Kill entire ancestry + all descendants. Stops before systemd.</div>
+      </div>
+    </div>
+    <div class="signal-row">
+      <button class="sig-btn" data-sig="SIGTERM" onclick="selectSig(this)">SIGTERM</button>
+      <button class="sig-btn selected" data-sig="SIGKILL" onclick="selectSig(this)">SIGKILL</button>
+      <button class="sig-btn" data-sig="SIGSTOP" onclick="selectSig(this)">SIGSTOP</button>
+    </div>
+    <div class="modal-actions">
+      <button id="btn-cancel-kill" onclick="closeModal()">Cancel</button>
+      <button id="btn-confirm-kill" onclick="confirmKill()">CONFIRM KILL</button>
+    </div>
+  </div>
+</div>
+
+<!-- Event Feed -->
+<div id="event-feed">
+  <div id="feed-resize-handle" title="Drag to resize"></div>
+  <div id="event-feed-header">
+    <span id="event-feed-title">⚡ LIVE EVENT FEED</span>
+    <div style="display:flex;align-items:center;gap:8px">
+      <span id="event-count" style="font-size:11px;color:var(--muted)">0 events</span>
+      <button class="feed-ctrl" onclick="clearFeed()">Clear</button>
+      <button class="feed-ctrl" onclick="pauseFeed()" id="btn-pause-feed">Pause</button>
+      <button class="feed-ctrl" onclick="toggleFeed()" id="btn-toggle-feed">▲ Hide</button>
+    </div>
+  </div>
+  <div id="event-list"></div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

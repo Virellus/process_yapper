@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Process Yapper — Settings</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    body { overflow: auto; }
+    #settings-header {
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 20px; background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+    }
+    #settings-header h1 { font-size: 16px; color: var(--blue); letter-spacing: 2px; }
+    #settings-header h1 span { color: var(--red); }
+  </style>
+</head>
+<body>
+<div id="settings-header">
+  <h1>PROCESS <span>YAPPER</span></h1>
+  <span style="color:var(--muted);font-size:13px">/ settings</span>
+  <div style="flex:1"></div>
+  <a href="/" class="btn-back">← Back to Graph</a>
+</div>
+
+<div id="settings-wrap">
+
+  <div class="settings-card">
+    <h2>Credentials</h2>
+    <div class="field">
+      <label>Username</label>
+      <input type="text" id="set-username" placeholder="admin">
+    </div>
+    <div class="field">
+      <label>Current Password</label>
+      <input type="password" id="set-current-pw" placeholder="Required to change password">
+    </div>
+    <div class="field">
+      <label>New Password</label>
+      <input type="password" id="set-new-pw" placeholder="Leave blank to keep current">
+    </div>
+    <div class="settings-actions">
+      <button class="btn-save" onclick="saveCreds()">Save Credentials</button>
+    </div>
+  </div>
+
+  <div class="settings-card">
+    <h2>Server</h2>
+    <div class="field">
+      <label>Bind Address</label>
+      <select id="set-host">
+        <option value="0.0.0.0">0.0.0.0 — All interfaces (accessible from network)</option>
+        <option value="127.0.0.1">127.0.0.1 — Localhost only</option>
+      </select>
+      <div class="hint">Requires server restart to take effect. Restart with: <code>sudo python3 main.py</code></div>
+    </div>
+    <div class="field">
+      <label>Graph Refresh Interval: <span id="interval-label">2</span>s</label>
+      <input type="range" id="set-interval" min="1" max="30" value="2"
+             oninput="document.getElementById('interval-label').textContent = this.value">
+      <div class="hint">How often the process graph updates via WebSocket.</div>
+    </div>
+    <div class="settings-actions">
+      <button class="btn-save" onclick="saveServer()">Save Server Settings</button>
+    </div>
+  </div>
+
+  <div class="settings-card">
+    <h2>Run Command</h2>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:12px">
+      Start Process Yapper on the VM with:
+    </p>
+    <pre style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:12px;font-size:12px;overflow-x:auto">cd ~/process-yapper
+sudo python3 main.py</pre>
+    <p style="font-size:12px;color:var(--muted);margin-top:12px">
+      Then open <strong style="color:var(--blue)">http://192.168.50.120:8000</strong> in your browser.<br>
+      Default credentials: <strong style="color:var(--text)">admin / admin</strong>
+    </p>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+async function loadConfig() {
+  const r = await fetch('/api/config');
+  const cfg = await r.json();
+  document.getElementById('set-username').value = cfg.username;
+  document.getElementById('set-host').value = cfg.host;
+  document.getElementById('set-interval').value = cfg.refresh_interval;
+  document.getElementById('interval-label').textContent = cfg.refresh_interval;
+}
+
+function showToast(msg, isError = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.borderColor = isError ? 'var(--red)' : 'var(--green)';
+  t.style.color = isError ? 'var(--red)' : 'var(--green)';
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+async function saveCreds() {
+  const body = {
+    username: document.getElementById('set-username').value,
+    current_password: document.getElementById('set-current-pw').value,
+    new_password: document.getElementById('set-new-pw').value,
+  };
+  const r = await fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (r.ok) {
+    showToast('Credentials saved');
+    document.getElementById('set-current-pw').value = '';
+    document.getElementById('set-new-pw').value = '';
+  } else {
+    showToast(data.detail || 'Error saving credentials', true);
+  }
+}
+
+async function saveServer() {
+  const body = {
+    host: document.getElementById('set-host').value,
+    refresh_interval: parseInt(document.getElementById('set-interval').value),
+  };
+  const r = await fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (r.ok) showToast('Server settings saved — restart required for host changes');
+  else showToast(data.detail || 'Error', true);
+}
+
+loadConfig();
+</script>
+</body>
+</html>

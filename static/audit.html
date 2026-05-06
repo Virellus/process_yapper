@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Process Yapper — Audit Log</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    body { overflow: auto; }
+    #log-header {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 20px; background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 10;
+    }
+    #log-header h1 { font-size: 16px; color: var(--blue); letter-spacing: 2px; }
+    #log-header h1 span { color: var(--red); }
+    #log-wrap { max-width: 1100px; margin: 24px auto; padding: 0 20px; }
+
+    .log-stats {
+      display: flex; gap: 16px; margin-bottom: 20px;
+    }
+    .stat-card {
+      background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 14px 20px; flex: 1;
+      text-align: center;
+    }
+    .stat-card .num { font-size: 28px; font-weight: 700; color: var(--text); }
+    .stat-card .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    thead th {
+      text-align: left; padding: 8px 12px;
+      font-size: 10px; text-transform: uppercase;
+      letter-spacing: 1px; color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg2); position: sticky; top: 52px;
+    }
+    tbody tr { border-bottom: 1px solid rgba(48,54,61,.6); }
+    tbody tr:hover { background: var(--bg2); }
+    td { padding: 8px 12px; vertical-align: middle; }
+
+    .sig-badge {
+      padding: 2px 7px; border-radius: 3px;
+      font-size: 10px; font-weight: 700;
+    }
+    .sig-SIGKILL { background: rgba(248,81,73,.2); color: var(--red); }
+    .sig-SIGTERM { background: rgba(240,136,62,.2); color: var(--orange); }
+    .sig-SIGSTOP { background: rgba(210,153,34,.2); color: var(--yellow); }
+
+    .scope-badge {
+      padding: 2px 7px; border-radius: 3px;
+      font-size: 10px; background: var(--bg3);
+      color: var(--muted); border: 1px solid var(--border);
+    }
+
+    .result-ok   { color: var(--green); font-weight: 700; }
+    .result-fail { color: var(--red);   font-weight: 700; }
+
+    .empty-state {
+      text-align: center; padding: 60px 20px;
+      color: var(--muted); font-size: 14px;
+    }
+    .empty-state .icon { font-size: 40px; margin-bottom: 12px; }
+
+    #note-col { max-width: 200px; color: var(--muted); font-style: italic; }
+  </style>
+</head>
+<body>
+<div id="log-header">
+  <h1>PROCESS <span>YAPPER</span></h1>
+  <span style="color:var(--muted);font-size:13px">/ audit log</span>
+  <div style="flex:1"></div>
+  <button onclick="exportLog()" class="btn-back" style="cursor:pointer;border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:6px 14px;font-family:inherit;font-size:12px;background:var(--bg3)">⬇ Export JSON</button>
+  <a href="/" class="btn-back" style="margin-left:8px">← Back to Graph</a>
+</div>
+
+<div id="log-wrap">
+  <div class="log-stats">
+    <div class="stat-card"><div class="num" id="s-total">—</div><div class="lbl">Total Kill Actions</div></div>
+    <div class="stat-card"><div class="num" id="s-killed" style="color:var(--red)">—</div><div class="lbl">Processes Killed</div></div>
+    <div class="stat-card"><div class="num" id="s-sigkill" style="color:var(--orange)">—</div><div class="lbl">SIGKILL Used</div></div>
+    <div class="stat-card"><div class="num" id="s-ops" style="color:var(--blue)">—</div><div class="lbl">Operators</div></div>
+  </div>
+
+  <div id="log-table-wrap">
+    <div class="empty-state" id="empty-state">
+      <div class="icon">📋</div>
+      <div>No kill actions recorded yet.</div>
+      <div style="font-size:12px;margin-top:8px">Kill a process from the graph to create an entry.</div>
+    </div>
+    <table id="log-table" style="display:none">
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Operator</th>
+          <th>Process</th>
+          <th>Proc User</th>
+          <th>Signal</th>
+          <th>Scope</th>
+          <th>Killed</th>
+          <th>Failed</th>
+          <th>Note</th>
+        </tr>
+      </thead>
+      <tbody id="log-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let _entries = [];
+
+function esc(s) {
+  if (s == null) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+async function load() {
+  const r = await fetch('/api/audit');
+  const data = await r.json();
+  _entries = data.entries || [];
+  render(_entries);
+}
+
+function render(entries) {
+  const total   = entries.length;
+  const killed  = entries.reduce((s, e) => s + (e.killed || 0), 0);
+  const sigkill = entries.filter(e => e.signal === 'SIGKILL').length;
+  const ops     = new Set(entries.map(e => e.operator)).size;
+
+  document.getElementById('s-total').textContent  = total;
+  document.getElementById('s-killed').textContent = killed;
+  document.getElementById('s-sigkill').textContent = sigkill;
+  document.getElementById('s-ops').textContent    = ops;
+
+  const body = document.getElementById('log-body');
+  const table = document.getElementById('log-table');
+  const empty = document.getElementById('empty-state');
+
+  if (!entries.length) {
+    table.style.display = 'none';
+    empty.style.display = 'block';
+    return;
+  }
+  table.style.display = 'table';
+  empty.style.display = 'none';
+
+  body.innerHTML = entries.map(e => `
+    <tr>
+      <td style="color:var(--muted);white-space:nowrap;font-size:11px">${esc(e.ts)}</td>
+      <td style="color:var(--blue)">${esc(e.operator)}</td>
+      <td>
+        <span style="color:var(--text);font-weight:600">${esc(e.name)}</span>
+        <span style="color:var(--muted);font-size:10px;margin-left:4px">PID ${e.pid}</span>
+      </td>
+      <td style="color:var(--muted)">${esc(e.proc_user)}</td>
+      <td><span class="sig-badge sig-${esc(e.signal)}">${esc(e.signal)}</span></td>
+      <td><span class="scope-badge">${esc(e.scope)}</span></td>
+      <td class="${e.killed > 0 ? 'result-ok' : ''}">${e.killed}</td>
+      <td class="${e.failed > 0 ? 'result-fail' : 'result-ok'}">${e.failed}</td>
+      <td id="note-col">${esc(e.note || '—')}</td>
+    </tr>
+  `).join('');
+}
+
+function exportLog() {
+  const blob = new Blob([JSON.stringify(_entries, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `process-yapper-audit-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+}
+
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>
